@@ -24,7 +24,16 @@ def main():
     add_common(serve)
     add_common(parser)
 
+    models_cmd = sub.add_parser("models", help="List supported model names/aliases")
+
     args = parser.parse_args()
+
+    if args.command == "models":
+        from .utils import MODEL_ALIASES
+        print("Supported model names (API -> Claude CLI):")
+        for k, v in MODEL_ALIASES.items():
+            print(f"  {k:20s} -> {v or '(CLI default)'}")
+        return
 
     # Apply CLI options to env so the app picks them up
     if args.api_key:

@@ -19,3 +19,6 @@ claude_api_wrapper.egg-info/
 __pycache__/
 *.pyc
 .env
+
+.pypirc
+

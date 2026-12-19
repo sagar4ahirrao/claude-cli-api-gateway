@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "claude-api-wrapper"
-version = "1.0.3"
+version = "1.0.4"
 description = "OpenAI/Anthropic-compatible API gateway for Claude Code CLI headless mode"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,6 +35,8 @@ Repository = "https://github.com/your-org/claude-api-wrapper"
 Documentation = "https://github.com/your-org/claude-api-wrapper/blob/main/README.md"
 
 [project.scripts]
+cli-gateway = "app.cli:main"
+claude-gtw = "app.cli:main"
 claude-gateway = "app.cli:main"
 claude-api-wrapper = "app.cli:main"
 

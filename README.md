@@ -34,8 +34,8 @@ claude /login
 
 # 2) Install & run
 pip install claude-api-wrapper
-claude-gateway
-# optional: claude-gateway --host 0.0.0.0 --port 8000
+cli-gateway
+ # optional: cli-gateway --host 0.0.0.0 --port 8000 --host 0.0.0.0 --port 8000
 ```
 
 Test it:
