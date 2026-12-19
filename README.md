@@ -313,29 +313,107 @@ claude-gateway
 
 > Note: enabling tools/MCP gives the CLI agent capabilities beyond plain completion. Use only in trusted environments.
 
-## Use as RAG / Multi-agent backend
+## Python examples (Agents / RAG / Apps)
 
-This gateway is designed as a **standard LLM backend**. You can plug it into RAG and multi-agent frameworks by pointing them to `base_url=http://localhost:8000/v1`.
-
-### RAG (LangChain example)
+Set these once:
 ```python
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_community.vectorstores import FAISS
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-llm = ChatOpenAI(base_url="http://localhost:8000/v1", api_key="change-me", model="claude-cli")
-# Use your real embedding model for retrieval (or keep local embeddings in your app)
-# then feed retrieved context into llm.invoke(...)
+BASE_URL = "http://localhost:8000/v1"
+API_KEY = "change-me"   # WRAPPER_API_KEY
+MODEL = "claude-cli"    # or sonnet / opus / haiku
 ```
 
-### Multi-agent (CrewAI / AutoGen / OpenAI SDK agents)
+### 1) Simple chat app (OpenAI SDK)
+```python
+from openai import OpenAI
+client = OpenAI(base_url=BASE_URL, api_key=API_KEY)
+resp = client.chat.completions.create(
+    model=MODEL,
+    messages=[{"role":"system","content":"You are a helpful assistant."},
+              {"role":"user","content":"Explain RAG in 3 bullets."}],
+)
+print(resp.choices[0].message.content)
+```
+
+### 2) RAG with LangChain (FAISS)
+```python
+from langchain_openai import ChatOpenAI
+from langchain_community.vectorstores import FAISS
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_core.documents import Document
+from langchain_core.prompts import ChatPromptTemplate
+
+llm = ChatOpenAI(base_url="http://localhost:8000/v1", api_key="change-me", model="claude-cli")
+emb = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")  # local retrieval embeddings
+
+docs = [Document(page_content="Refund policy: refunds are allowed within 30 days."),
+        Document(page_content="Support hours: 9am-5pm IST, Mon-Fri.")]
+chunks = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50).split_documents(docs)
+vs = FAISS.from_documents(chunks, emb)
+retriever = vs.as_retriever(k=3)
+
+question = "Can I get a refund after 10 days?"
+context = "\n".join(d.page_content for d in retriever.invoke(question))
+prompt = ChatPromptTemplate.from_template("Answer using only context.\n\nContext:\n{context}\n\nQuestion: {question}")
+print((prompt | llm).invoke({"context": context, "question": question}).content)
+```
+
+### 3) Agent loop with tool calling
+```python
+import json
+from openai import OpenAI
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="change-me")
+
+tools = [{"type":"function","function":{"name":"get_weather","description":"Get weather for a city",
+  "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}]
+
+def get_weather(city: str):
+    return {"city": city, "temp_c": 31, "condition": "clear"}  # replace with real tool
+
+messages = [{"role":"user","content":"What's the weather in Pune?"}]
+resp = client.chat.completions.create(model="claude-cli", messages=messages, tools=tools)
+msg = resp.choices[0].message
+
+if msg.tool_calls:
+    messages.append({"role":"assistant","tool_calls":[tc.model_dump() for tc in msg.tool_calls]})
+    for tc in msg.tool_calls:
+        result = get_weather(**json.loads(tc.function.arguments))
+        messages.append({"role":"tool","tool_call_id":tc.id,"name":tc.function.name,"content":json.dumps(result)})
+    final = client.chat.completions.create(model="claude-cli", messages=messages)
+    print(final.choices[0].message.content)
+else:
+    print(msg.content)
+```
+
+### 4) Multi-agent (planner + executor)
 ```python
 from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="change-me")
-# Use this client as the model backend in your agent framework.
+
+def ask(system, user):
+    r = client.chat.completions.create(model="claude-cli",
+        messages=[{"role":"system","content":system},{"role":"user","content":user}])
+    return r.choices[0].message.content
+
+plan = ask("You are a planner. Return 3 short steps.", "Build a FAQ bot for refund policy")
+result = ask("You are an executor. Follow the plan.", f"Plan:\n{plan}\n\nExecute step 1.")
+print(result)
 ```
 
-**Recommended pattern:** keep retrieval/vector DB/agent orchestration in your app; use this gateway as the Claude inference API. This gives maximum compatibility with existing RAG and multi-agent ecosystems.
+### 5) Structured extraction (/v1/complete)
+```python
+import requests
+r = requests.post("http://localhost:8000/v1/complete",
+  headers={"Authorization":"Bearer change-me"},
+  json={
+    "prompt":"Extract fields from the ticket.",
+    "payload":"Checkout failed with HTTP 502 on retry after payment.",
+    "json_schema":{"type":"object","properties":{"category":{"type":"string"},"severity":{"type":"string"},"summary":{"type":"string"}},"required":["category","severity","summary"]}
+  })
+print(r.json()["output"])
+```
+
+**Recommended pattern:** use this gateway as the Claude inference backend; keep your RAG store, embeddings, tools, and agent orchestration in your app.
 
 ## Production notes
 
