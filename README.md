@@ -9,6 +9,7 @@ An OpenAI/Anthropic-compatible API gateway that wraps **Claude Code CLI headless
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-production--ready-009688)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED)](./Dockerfile)
+[![PyPI](https://img.shields.io/pypi/v/claude-api-wrapper)](https://pypi.org/project/claude-api-wrapper/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 > **Scope:** Built for your own authenticated Claude seat (personal/internal use). Do **not** expose as a shared public proxy for other users.
