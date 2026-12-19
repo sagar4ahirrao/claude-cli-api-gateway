@@ -1,4 +1,4 @@
-# Claude CLI API Gateway (`claude-cli-api-gateway`)
+# claude-cli-api-gateway
 
 **Turn your Claude CLI subscription into a standard AI API.**
 
@@ -6,10 +6,8 @@
 
 An OpenAI/Anthropic-compatible API gateway that wraps **Claude Code CLI headless mode** (`claude -p`) so LangChain, OpenAI SDK, agent frameworks, and any standard AI app can call your **Claude Enterprise/Pro seat** through a clean HTTP API.
 
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-production--ready-009688)](https://fastapi.tiangolo.com/)
-[![Docker](https://img.shields.io/badge/docker-ready-2496ED)](./Dockerfile)
 [![PyPI](https://img.shields.io/pypi/v/claude-api-wrapper)](https://pypi.org/project/claude-api-wrapper/)
+[![Docker](https://img.shields.io/badge/docker-sagar4ahirrao%2Fclaude--cli--api--gateway-2496ED)](https://hub.docker.com/r/sagar4ahirrao/claude-cli-api-gateway)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 > **Scope:** Built for your own authenticated Claude seat (personal/internal use). Do **not** expose as a shared public proxy for other users.
@@ -35,8 +33,7 @@ Claude Code is powerful, but many tools expect an OpenAI-style API. This project
 claude /login
 
 # 2) Install & run
-cd claude-api-wrapper
-pip install -e .
+pip install claude-api-wrapper
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -44,6 +41,16 @@ Test it:
 
 ```bash
 curl http://localhost:8000/health
+```
+
+**Docker:**
+
+```bash
+docker pull sagar4ahirrao/claude-cli-api-gateway:latest
+docker run -p 8000:8000 \
+  -v ~/.claude:/home/appuser/.claude \
+  -v ~/.config/claude:/home/appuser/.config/claude \
+  sagar4ahirrao/claude-cli-api-gateway:latest
 ```
 
 ---
@@ -155,17 +162,20 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ### Docker
 
 ```bash
+docker pull sagar4ahirrao/claude-cli-api-gateway:latest
+docker run -p 8000:8000 \
+  -v ~/.claude:/home/appuser/.claude \
+  -v ~/.config/claude:/home/appuser/.config/claude \
+  -e WRAPPER_API_KEY=change-me \
+  sagar4ahirrao/claude-cli-api-gateway:latest
+```
+
+Or from source:
+
+```bash
 cd claude-api-wrapper
 cp .env.example .env
 docker compose up -d --build
-```
-
-`docker-compose.yml` mounts your CLI auth:
-
-```yaml
-volumes:
-  - ~/.claude:/home/appuser/.claude
-  - ~/.config/claude:/home/appuser/.config/claude
 ```
 
 ---
