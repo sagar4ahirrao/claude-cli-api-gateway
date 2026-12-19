@@ -1,266 +1,430 @@
-# claude-cli-api-gateway
+# Claude CLI API Gateway
 
-**Turn your Claude CLI subscription into a standard AI API.**
+### Turn your authenticated Claude Code CLI into an API endpoint for AI applications, agents, and developer tools.
 
-> GitHub: https://github.com/sagar4ahirrao/claude-cli-api-gateway
+[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-REST%20API-009688.svg)](https://fastapi.tiangolo.com/)
+[![Docker](https://img.shields.io/badge/Docker-Supported-2496ED.svg)](https://www.docker.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An OpenAI/Anthropic-compatible API gateway that wraps **Claude Code CLI headless mode** (`claude -p`) so LangChain, OpenAI SDK, agent frameworks, and any standard AI app can call your **Claude Enterprise/Pro seat** through a clean HTTP API.
+**Claude CLI API Gateway** is a lightweight HTTP gateway that exposes your authenticated Claude Code CLI through familiar OpenAI-compatible and Anthropic-compatible API interfaces.
 
-[![PyPI](https://img.shields.io/pypi/v/claude-api-wrapper)](https://pypi.org/project/claude-api-wrapper/)
-[![Docker](https://img.shields.io/badge/docker-sagar4ahirrao%2Fclaude--cli--api--gateway-2496ED)](https://hub.docker.com/r/sagar4ahirrao/claude-cli-api-gateway)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+Use Claude as an inference backend for applications that already support standard AI APIs, without having to rewrite your integrations around a new client interface.
 
-> **Scope:** Built for your own authenticated Claude seat (personal/internal use). Do **not** expose as a shared public proxy for other users.
+- OpenAI SDK compatible
+- Anthropic Messages API compatible
+- LangChain and agent framework integration
+- Streaming responses (SSE)
+- Function/tool-calling translation
+- Structured JSON output
+- Docker-based deployment
+- Configurable authentication, concurrency and timeouts
 
----
-
-## Why this exists
-
-Claude Code is powerful, but many tools expect an OpenAI-style API. This project bridges that gap:
-
-- ✅ **Drop-in API shape** for standard AI apps (`/v1/chat/completions`, `/v1/messages`, etc.)
-- ✅ **Uses your Claude CLI login/subscription** (no `ANTHROPIC_API_KEY` passthrough)
-- ✅ **Headless + safe defaults** (`--tools ""`, `--no-session-persistence`, JSON output)
-- ✅ **Agent-friendly** (tool-calling translation, streaming SSE, structured JSON schema)
-- ✅ **Deployable** (Docker + pip package)
+**Repository:** https://github.com/sagar4ahirrao/claude-cli-api-gateway
 
 ---
 
-## 30-second Quickstart
+## Table of Contents
 
-```bash
-# 1) Authenticate Claude CLI once
-claude /login
+- [Overview](#overview)
+- [Why Claude CLI API Gateway?](#why-claude-cli-api-gateway)
+- [Architecture](#architecture)
+- [Features](#features)
+- [Getting Started](#getting-started)
+- [API Reference](#api-reference)
+- [Integration Examples](#integration-examples)
+- [Configuration](#configuration)
+- [Docker Deployment](#docker-deployment)
+- [Model Selection](#model-selection)
+- [MCP and Tool Execution](#mcp-and-tool-execution)
+- [Security Considerations](#security-considerations)
+- [Performance and Scalability](#performance-and-scalability)
+- [Limitations](#limitations)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [License](#license)
 
-# 2) Install & run
-pip install claude-api-wrapper
-cli-gateway
- # optional: cli-gateway --host 0.0.0.0 --port 8000 --host 0.0.0.0 --port 8000
+---
+
+## Overview
+
+Most AI applications integrate with language models through standardized HTTP interfaces such as the OpenAI Chat Completions API or Anthropic Messages API.
+
+However, Claude Code CLI provides a powerful authenticated interface that is primarily designed for command-line workflows.
+
+This project bridges that gap.
+
+It wraps Claude Code CLI headless execution (`claude -p`) in a FastAPI application and exposes HTTP endpoints that existing AI applications can consume.
+
+Instead of building a separate integration for every application, you can configure your existing SDK or framework to communicate with this gateway.
+
+### The idea
+
+```text
+Existing AI Applications
+        |
+        | OpenAI / Anthropic API
+        |
+        v
++-----------------------------+
+|     Claude CLI API Gateway  |
+|                             |
+|  FastAPI                    |
+|  Authentication             |
+|  Request Translation        |
+|  Response Normalization     |
+|  Streaming                  |
+|  Concurrency Control        |
++-----------------------------+
+        |
+        | Subprocess Execution
+        v
++-----------------------------+
+|       Claude Code CLI       |
+|                             |
+|  Authenticated Session      |
+|  Selected Claude Model      |
+|  Headless Execution         |
++-----------------------------+
+        |
+        v
+    Claude Response
 ```
 
-Test it:
+The gateway handles the HTTP interface and request translation. Claude Code CLI handles model execution using the configured authenticated account.
+
+> **Important:** This project is an integration wrapper, not an independent model-hosting service. It does not provide its own Claude inference infrastructure or replace the official Anthropic API.
+
+Use it only in accordance with the applicable Claude subscription and service terms.
+
+---
+
+## Why Claude CLI API Gateway?
+
+AI applications frequently depend on standardized interfaces.
+
+For example:
+
+- LangChain expects compatible chat model interfaces.
+- Agent frameworks need predictable model responses and tool-call structures.
+- Existing applications may already be configured around the OpenAI SDK.
+- Internal services often require a centralized HTTP endpoint.
+
+This gateway makes those integrations possible without directly embedding Claude CLI execution logic into every application.
+
+### Key benefits
+
+| Capability | Benefit |
+|---|---|
+| OpenAI compatibility | Reuse existing OpenAI SDK integrations |
+| Anthropic compatibility | Support applications using the Messages API |
+| Headless execution | Execute requests without interactive terminal sessions |
+| Structured output | Generate schema-constrained JSON responses |
+| Streaming | Support incremental response delivery |
+| Tool-call translation | Integrate with externally orchestrated agent tools |
+| Authentication | Protect the gateway using an API key |
+| Docker support | Simplify local and internal deployments |
+| Concurrency control | Limit simultaneous CLI executions |
+
+---
+
+## Architecture
+
+The gateway follows a simple request-processing architecture.
+
+### Request lifecycle
+
+1. An application sends an HTTP request using an OpenAI-compatible or Anthropic-compatible payload.
+2. FastAPI receives and validates the request.
+3. The gateway translates the incoming request into a Claude CLI invocation.
+4. The CLI executes in headless mode using the configured authentication.
+5. The gateway parses the CLI response.
+6. The response is converted into the requested API format.
+7. The application receives the response.
+
+### Execution model
+
+```bash
+claude -p "<prompt>" \
+  --tools "" \
+  --no-session-persistence \
+  --output-format json
+```
+
+The gateway uses safe headless execution defaults and processes the resulting CLI JSON envelope.
+
+Depending on the execution path, the response can include structured output and execution metadata.
+
+---
+
+## Features
+
+### 1. OpenAI-compatible API
+
+Expose Claude through a familiar OpenAI-style interface.
+
+```text
+POST /v1/chat/completions
+GET  /v1/models
+```
+
+Supports chat completion workflows, streaming, function/tool-call translation and structured response formats.
+
+### 2. Anthropic-compatible API
+
+Use the Anthropic Python SDK with a custom base URL.
+
+```text
+POST /v1/messages
+```
+
+### 3. Structured JSON output
+
+Pass JSON schemas to supported execution paths to obtain structured responses.
+
+Useful for:
+
+- Document extraction
+- Classification
+- Data transformation
+- Information extraction
+- Automated reporting
+- AI-powered business workflows
+
+### 4. Streaming responses
+
+Supports Server-Sent Events (SSE) for compatible streaming workflows.
+
+### 5. Agent integration
+
+Use the gateway as an inference backend for externally orchestrated agents.
+
+Compatible integration patterns include:
+
+- Planner and executor agents
+- RAG pipelines
+- Multi-agent workflows
+- Function-calling applications
+- AI automation services
+
+### 6. Docker deployment
+
+Run the gateway in a container and mount the required Claude authentication configuration.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+Make sure you have:
+
+- Python 3.10+
+- Node.js 18+
+- Claude Code CLI
+- An authenticated Claude account with applicable CLI access
+- Docker (optional)
+
+### Step 1: Install Claude Code CLI
+
+```bash
+npm install -g @anthropic-ai/claude-code
+```
+
+Verify installation:
+
+```bash
+claude --version
+```
+
+### Step 2: Authenticate
+
+Start Claude:
+
+```bash
+claude
+```
+
+Complete the login process using:
+
+```text
+/login
+```
+
+Verify that Claude CLI works before starting the gateway.
+
+### Step 3: Clone the repository
+
+```bash
+git clone https://github.com/sagar4ahirrao/claude-cli-api-gateway.git
+
+cd claude-cli-api-gateway
+```
+
+### Step 4: Create a virtual environment
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+
+.\.venv\Scripts\Activate.ps1
+```
+
+**Linux / macOS**
+
+```bash
+python3 -m venv .venv
+
+source .venv/bin/activate
+```
+
+### Step 5: Install dependencies
+
+```bash
+pip install -e .
+```
+
+### Step 6: Configure environment variables
+
+Copy the example configuration:
+
+```bash
+cp .env.example .env
+```
+
+On Windows:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Configure your gateway API key:
+
+```env
+WRAPPER_API_KEY=your-secure-api-key
+CLAUDE_TIMEOUT=300
+MAX_CLI_CONCURRENCY=4
+LOG_LEVEL=INFO
+```
+
+### Step 7: Start the gateway
+
+```bash
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+The API will be available at:
+
+```text
+http://localhost:8000
+```
+
+### Step 8: Verify the installation
 
 ```bash
 curl http://localhost:8000/health
 ```
 
-**Docker:**
+---
 
-```bash
-docker pull sagar4ahirrao/claude-cli-api-gateway:latest
-docker run -p 8000:8000 \
-  -v ~/.claude:/home/appuser/.claude \
-  -v ~/.config/claude:/home/appuser/.config/claude \
-  sagar4ahirrao/claude-cli-api-gateway:latest
-```
+## API Reference
+
+The gateway exposes the following endpoints.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/v1/chat/completions` | OpenAI-compatible chat completions |
+| POST | `/v1/completions` | Legacy text completions |
+| POST | `/v1/messages` | Anthropic Messages API |
+| POST | `/v1/responses` | OpenAI Responses API subset |
+| POST | `/v1/embeddings` | Deterministic utility embeddings |
+| POST | `/v1/complete` | Direct completion and structured extraction |
+| GET | `/v1/models` | Available model listing |
+| GET | `/health` | Health check |
+
+**Note:** Compatibility is endpoint-specific. This project does not claim complete parity with either provider's API.
 
 ---
 
-## Integrate anywhere (3 ways)
+## Integration Examples
 
-### 1) OpenAI-compatible (recommended for most apps/agents)
+### 1. OpenAI Python SDK
 
-Point any OpenAI-compatible client to this gateway:
+Install:
 
-- **Base URL:** `http://localhost:8000/v1`
-- **API key:** your `WRAPPER_API_KEY` (any value if you didn't set one)
-- **Model:** `claude-cli` (or any name; gateway maps to Claude CLI)
+```bash
+pip install openai
+```
+
+Example:
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(
     base_url="http://localhost:8000/v1",
-    api_key="your-wrapper-api-key",
+    api_key="your-wrapper-api-key"
 )
 
-resp = client.chat.completions.create(
+response = client.chat.completions.create(
     model="claude-cli",
-    messages=[{"role": "user", "content": "Summarize: checkout fails with 502 on retry."}],
+    messages=[
+        {
+            "role": "system",
+            "content": "You are a helpful AI assistant."
+        },
+        {
+            "role": "user",
+            "content": "Explain enterprise RAG architecture."
+        }
+    ]
 )
-print(resp.choices[0].message.content)
+
+print(response.choices[0].message.content)
 ```
 
-Works with **LangChain, LlamaIndex, CrewAI, AutoGen, OpenAI SDK, LiteLLM-style clients**, and most agent frameworks.
+### 2. Anthropic Python SDK
 
-### 2) Anthropic Messages API compatible
+Install:
+
+```bash
+pip install anthropic
+```
+
+Example:
 
 ```python
 import anthropic
 
 client = anthropic.Anthropic(
     base_url="http://localhost:8000",
-    api_key="your-wrapper-api-key",
+    api_key="your-wrapper-api-key"
 )
 
-msg = client.messages.create(
+response = client.messages.create(
     model="claude-cli",
-    max_tokens=256,
-    messages=[{"role": "user", "content": "Hello!"}],
+    max_tokens=1024,
+    messages=[
+        {
+            "role": "user",
+            "content": "Explain multi-agent orchestration."
+        }
+    ]
 )
-print(msg.content[0].text)
+
+print(response.content[0].text)
 ```
 
-### 3) Direct simple endpoint (custom integrations)
+### 3. LangChain Integration
+
+Install:
 
 ```bash
-curl -X POST http://localhost:8000/v1/complete   -H "Authorization: Bearer your-wrapper-api-key"   -H "Content-Type: application/json"   -d '{"prompt":"Classify the issue","payload":"Checkout throws HTTP 502","json_schema":{"type":"object","properties":{"category":{"type":"string"}},"required":["category"]}}'
+pip install langchain-openai
 ```
 
----
-
-## What it supports
-
-| Endpoint | Compatibility | What it's for |
-|---|---|---|
-| `POST /v1/chat/completions` | OpenAI | Chat, SSE streaming, tools/tool_calls, `response_format` JSON schema |
-| `POST /v1/completions` | OpenAI legacy | Prompt completions |
-| `POST /v1/messages` | Anthropic | Anthropic Messages API shape |
-| `POST /v1/responses` | OpenAI Responses (subset) | Simple response API workflows |
-| `POST /v1/embeddings` | OpenAI | Local deterministic utility embeddings (non-semantic) |
-| `POST /v1/complete` | Direct | Raw prompt+payload+schema passthrough |
-| `GET /v1/models` | OpenAI | Model listing |
-| `GET /health` | Ops | Health check |
-
----
-
-## How it works
-
-Each request is executed as a stateless headless Claude CLI call:
-
-```bash
-echo "<payload>" | claude -p "<prompt>" \
-  --tools "" \
-  --no-session-persistence \
-  --output-format json \
-  --json-schema '<schema>'
-```
-
-The gateway parses the CLI JSON envelope (`is_error`, `structured_output`, `session_id`, `total_cost_usd`) and returns a standard API response.
-
-```text
-Your App / Agent Framework
-        │  (OpenAI or Anthropic API format)
-        ▼
-Claude CLI API Gateway (FastAPI)
-        │  subprocess (headless claude -p)
-        ▼
-Claude Code CLI (your authenticated subscription)
-```
-
----
-
-## Prerequisites
-
-- **Python** 3.10+
-- **Node.js** 18+ (for Claude Code CLI)
-- **Claude Code CLI** installed + authenticated
-- **Docker** (optional)
-
-```bash
-npm install -g @anthropic-ai/claude-code
-claude --version
-```
-
-Authenticate once (and make sure `ANTHROPIC_API_KEY` is not set):
-
-```powershell
-Remove-Item Env:\ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
-claude
-# then run /login
-```
-
-For unattended CI/Docker, use `CLAUDE_CODE_OAUTH_TOKEN` (do **not** set `ANTHROPIC_API_KEY`).
-
----
-
-## Setup
-
-### Local (recommended for dev)
-
-```powershell
-cd claude-api-wrapper
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e .
-copy .env.example .env
-# set WRAPPER_API_KEY in .env
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-### Docker (deploy + login + start inference)
-
-**Step 1 — Authenticate Claude on the host (once):**
-```bash
-npm install -g @anthropic-ai/claude-code
-claude
-# run: /login   (Enterprise/Pro account)
-```
-This creates auth config in `~/.claude/` (and sometimes `~/.config/claude/`).
-
-**Step 2 — Run the gateway container (mount auth):**
-```bash
-docker pull sagar4ahirrao/claude-cli-api-gateway:latest
-
-docker run -d --name claude-gateway   -p 8000:8000   -e WRAPPER_API_KEY=change-me   -e CLAUDE_TIMEOUT=300   -v ~/.claude:/home/appuser/.claude   -v ~/.config/claude:/home/appuser/.config/claude   sagar4ahirrao/claude-cli-api-gateway:latest
-```
-
-**Step 3 — Test inference API:**
-```bash
-curl http://localhost:8000/health
-
-curl -X POST http://localhost:8000/v1/chat/completions   -H "Authorization: Bearer change-me"   -H "Content-Type: application/json"   -d '{"model":"claude-cli","messages":[{"role":"user","content":"Hello"}]}'
-```
-
-**Headless/CI option (no mounted login):** pass `CLAUDE_CODE_OAUTH_TOKEN` as env var (do not set `ANTHROPIC_API_KEY`).
-```bash
-docker run -d -p 8000:8000   -e WRAPPER_API_KEY=change-me   -e CLAUDE_CODE_OAUTH_TOKEN=<your-token>   sagar4ahirrao/claude-cli-api-gateway:latest
-```
-
-**From source (docker compose):**
-```bash
-cd claude-api-wrapper
-cp .env.example .env
-docker compose up -d --build
-```
-
----
-
-## Configuration
-
-| Env var | Default | Description |
-|---|---:|---|
-| `WRAPPER_API_KEY` | empty | Protects the gateway (`Authorization: Bearer ...` or `x-api-key`) |
-| `CORS_ORIGINS` | `*` | Allowed CORS origins (comma-separated) |
-| `MAX_BODY_BYTES` | `1048576` | Max request size |
-| `CLAUDE_BIN` | `claude` | Claude CLI binary path |
-| `CLAUDE_TIMEOUT` | `300` | Per-request timeout (seconds) |
-| `MAX_CLI_CONCURRENCY` | `4` | Max parallel CLI subprocesses |
-| `LOG_LEVEL` | `INFO` | Log level |
-| `HOST` / `PORT` | `0.0.0.0` / `8000` | Used by `python -m app` |
-
----
-
-## Examples
-
-### Structured output (direct endpoint)
-
-```bash
-curl -X POST http://localhost:8000/v1/complete \
-  -H "Authorization: Bearer your-wrapper-api-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prompt": "Classify the issue and summarize it.",
-    "payload": "{\"ticket\": \"Checkout throws HTTP 502 on retry\"}",
-    "json_schema": {
-      "type":"object",
-      "properties":{"category":{"type":"string"},"summary":{"type":"string"}},
-      "required":["category","summary"]
-    }
-  }'
-```
-
-### LangChain
+Example:
 
 ```python
 from langchain_openai import ChatOpenAI
@@ -268,173 +432,459 @@ from langchain_openai import ChatOpenAI
 llm = ChatOpenAI(
     base_url="http://localhost:8000/v1",
     api_key="your-wrapper-api-key",
-    model="claude-cli",
+    model="claude-cli"
 )
-print(llm.invoke("Hello!").content)
-```
 
-### Anthropic Messages format
-
-```bash
-curl -X POST http://localhost:8000/v1/messages \
-  -H "x-api-key: your-wrapper-api-key" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"claude-cli","system":"You are helpful.","messages":[{"role":"user","content":"Hello"}]}'
-```
-
----
-
-## Customization & options
-
-### CLI options
-```bash
-claude-gateway --help
-
-claude-gateway serve   --host 0.0.0.0   --port 8000   --model sonnet   --timeout 300   --max-concurrency 4   --api-key change-me   --mcp-config ./mcp.json   --tools ""
-```
-
-### Model selection
-- Pass `model` in API requests (`sonnet`, `opus`, `haiku`, or full Claude model id).
-- Or set default at startup: `claude-gateway --model sonnet` or env `CLAUDE_MODEL=sonnet`.
-- OpenAI-style unknown names (e.g. `gpt-4o`) fall back to the default Claude CLI model.
-
-### MCP / tools (advanced)
-Default is safe headless mode (`--tools ""`). To enable MCP/tools:
-
-```bash
-# Enable MCP config
-claude-gateway --mcp-config ./mcp.json --tools default
-
-# Or via env
-set CLAUDE_MCP_CONFIG=./mcp.json
-set CLAUDE_TOOLS=default
-claude-gateway
-```
-
-> Note: enabling tools/MCP gives the CLI agent capabilities beyond plain completion. Use only in trusted environments.
-
-## Python examples (Agents / RAG / Apps)
-
-Set these once:
-```python
-BASE_URL = "http://localhost:8000/v1"
-API_KEY = "change-me"   # WRAPPER_API_KEY
-MODEL = "claude-cli"    # or sonnet / opus / haiku
-```
-
-### 1) Simple chat app (OpenAI SDK)
-```python
-from openai import OpenAI
-client = OpenAI(base_url=BASE_URL, api_key=API_KEY)
-resp = client.chat.completions.create(
-    model=MODEL,
-    messages=[{"role":"system","content":"You are a helpful assistant."},
-              {"role":"user","content":"Explain RAG in 3 bullets."}],
+response = llm.invoke(
+    "Explain the difference between RAG and fine-tuning."
 )
-print(resp.choices[0].message.content)
+
+print(response.content)
 ```
 
-### 2) RAG with LangChain (FAISS)
+### 4. RAG Pipeline
+
+The gateway can serve as the generation component in a RAG architecture.
+
+```text
+Documents
+    |
+    v
+Document Processing
+    |
+    v
+Chunking and Embeddings
+    |
+    v
+Vector Database
+    |
+    v
+Retriever
+    |
+    v
+Prompt Construction
+    |
+    v
+Claude CLI API Gateway
+    |
+    v
+Generated Answer
+```
+
+Example:
+
 ```python
 from langchain_openai import ChatOpenAI
-from langchain_community.vectorstores import FAISS
-from langchain_community.embeddings import HuggingFaceEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
 
-llm = ChatOpenAI(base_url="http://localhost:8000/v1", api_key="change-me", model="claude-cli")
-emb = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")  # local retrieval embeddings
+llm = ChatOpenAI(
+    base_url="http://localhost:8000/v1",
+    api_key="your-wrapper-api-key",
+    model="claude-cli"
+)
 
-docs = [Document(page_content="Refund policy: refunds are allowed within 30 days."),
-        Document(page_content="Support hours: 9am-5pm IST, Mon-Fri.")]
-chunks = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50).split_documents(docs)
-vs = FAISS.from_documents(chunks, emb)
-retriever = vs.as_retriever(k=3)
+prompt = ChatPromptTemplate.from_template("""
+Answer the question using only the provided context.
 
-question = "Can I get a refund after 10 days?"
-context = "\n".join(d.page_content for d in retriever.invoke(question))
-prompt = ChatPromptTemplate.from_template("Answer using only context.\n\nContext:\n{context}\n\nQuestion: {question}")
-print((prompt | llm).invoke({"context": context, "question": question}).content)
+Context:
+{context}
+
+Question:
+{question}
+""")
+
+chain = prompt | llm
+
+response = chain.invoke({
+    "context": "Refunds are allowed within 30 days.",
+    "question": "Can I get a refund after 10 days?"
+})
+
+print(response.content)
 ```
 
-### 3) Agent loop with tool calling
+Your vector database, embedding model and retrieval layer remain independent of the gateway.
+
+### 5. Agent Tool Calling
+
+The gateway supports translating compatible tool-call requests into API responses. Your application remains responsible for executing the actual tools.
+
 ```python
 import json
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="change-me")
 
-tools = [{"type":"function","function":{"name":"get_weather","description":"Get weather for a city",
-  "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}]
+client = OpenAI(
+    base_url="http://localhost:8000/v1",
+    api_key="your-wrapper-api-key"
+)
 
-def get_weather(city: str):
-    return {"city": city, "temp_c": 31, "condition": "clear"}  # replace with real tool
+tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Get weather information for a city",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "city": {"type": "string"}
+                },
+                "required": ["city"]
+            }
+        }
+    }
+]
 
-messages = [{"role":"user","content":"What's the weather in Pune?"}]
-resp = client.chat.completions.create(model="claude-cli", messages=messages, tools=tools)
-msg = resp.choices[0].message
+response = client.chat.completions.create(
+    model="claude-cli",
+    messages=[
+        {"role": "user", "content": "What's the weather in Pune?"}
+    ],
+    tools=tools
+)
 
-if msg.tool_calls:
-    messages.append({"role":"assistant","tool_calls":[tc.model_dump() for tc in msg.tool_calls]})
-    for tc in msg.tool_calls:
-        result = get_weather(**json.loads(tc.function.arguments))
-        messages.append({"role":"tool","tool_call_id":tc.id,"name":tc.function.name,"content":json.dumps(result)})
-    final = client.chat.completions.create(model="claude-cli", messages=messages)
-    print(final.choices[0].message.content)
-else:
-    print(msg.content)
+message = response.choices[0].message
+
+if message.tool_calls:
+    for tool_call in message.tool_calls:
+        arguments = json.loads(tool_call.function.arguments)
+
+        print("Tool:", tool_call.function.name)
+        print("Arguments:", arguments)
 ```
 
-### 4) Multi-agent (planner + executor)
-```python
-from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="change-me")
+The application must execute the requested function and return its result in a subsequent model request.
 
-def ask(system, user):
-    r = client.chat.completions.create(model="claude-cli",
-        messages=[{"role":"system","content":system},{"role":"user","content":user}])
-    return r.choices[0].message.content
+### 6. Multi-Agent Architecture
 
-plan = ask("You are a planner. Return 3 short steps.", "Build a FAQ bot for refund policy")
-result = ask("You are an executor. Follow the plan.", f"Plan:\n{plan}\n\nExecute step 1.")
-print(result)
+Use the gateway as a shared model backend for multiple agents.
+
+```text
+             User Request
+                  |
+                  v
+            Planner Agent
+                  |
+          Task Decomposition
+                  |
+          +-------+-------+
+          |               |
+          v               v
+     Research Agent   Execution Agent
+          |               |
+          +-------+-------+
+                  |
+                  v
+            Review Agent
+                  |
+                  v
+             Final Output
+
+        All agents use the same
+        Claude CLI API Gateway
 ```
 
-### 5) Structured extraction (/v1/complete)
-```python
-import requests
-r = requests.post("http://localhost:8000/v1/complete",
-  headers={"Authorization":"Bearer change-me"},
-  json={
-    "prompt":"Extract fields from the ticket.",
-    "payload":"Checkout failed with HTTP 502 on retry after payment.",
-    "json_schema":{"type":"object","properties":{"category":{"type":"string"},"severity":{"type":"string"},"summary":{"type":"string"}},"required":["category","severity","summary"]}
-  })
-print(r.json()["output"])
-```
-
-**Recommended pattern:** use this gateway as the Claude inference backend; keep your RAG store, embeddings, tools, and agent orchestration in your app.
-
-## Production notes
-
-- **Latency:** each request spawns a CLI process (great for internal tools/agents/batch jobs, not ultra-low-latency public APIs).
-- **Concurrency:** bounded by `MAX_CLI_CONCURRENCY`; scale with multiple replicas behind a load balancer (each replica needs auth).
-- **Tool calling:** real CLI tools are disabled (`--tools ""`) for safe completion semantics. Agentic frameworks that orchestrate tools client-side work via API tool-calling translation.
-- **Privacy/logging:** `--no-session-persistence` avoids transcript accumulation; logs are metadata-focused.
+This architecture allows different agent roles to share a common inference endpoint while keeping orchestration, state management, memory and tool execution inside your application.
 
 ---
 
-## Build / Publish
+## Docker Deployment
+
+Docker is useful for running the gateway in a consistent environment.
+
+### Option 1: Pull the published image
 
 ```bash
-python -m pip install --upgrade build twine
-python -m build
-twine check dist/*
-# twine upload dist/*
+docker pull sagar4ahirrao/claude-cli-api-gateway:latest
 ```
+
+Run:
+
+```bash
+docker run -d \
+  --name claude-gateway \
+  -p 8000:8000 \
+  -e WRAPPER_API_KEY=change-me \
+  -e CLAUDE_TIMEOUT=300 \
+  -v ~/.claude:/home/appuser/.claude \
+  -v ~/.config/claude:/home/appuser/.config/claude \
+  sagar4ahirrao/claude-cli-api-gateway:latest
+```
+
+The mounted directories provide access to the host's Claude authentication configuration.
+
+### Option 2: Docker Compose
+
+```bash
+cp .env.example .env
+
+docker compose up -d --build
+```
+
+Check container logs:
+
+```bash
+docker compose logs -f
+```
+
+### Test the Docker deployment
+
+```bash
+curl http://localhost:8000/health
+```
+
+Test inference:
+
+```bash
+curl -X POST http://localhost:8000/v1/chat/completions \
+  -H "Authorization: Bearer change-me" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-cli",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hello Claude!"
+      }
+    ]
+  }'
+```
+
+---
+
+## Configuration
+
+The gateway supports environment-based configuration.
+
+| Variable | Default | Description |
+|---|---|---|
+| `WRAPPER_API_KEY` | Empty | API authentication key |
+| `CLAUDE_BIN` | `claude` | Claude CLI executable |
+| `CLAUDE_TIMEOUT` | `300` | Request timeout in seconds |
+| `MAX_CLI_CONCURRENCY` | `4` | Maximum concurrent CLI executions |
+| `MAX_BODY_BYTES` | `1048576` | Maximum request body size |
+| `CORS_ORIGINS` | `*` | Allowed CORS origins |
+| `LOG_LEVEL` | `INFO` | Application logging level |
+| `HOST` | `0.0.0.0` | Server bind address |
+| `PORT` | `8000` | Server port |
+
+Authentication supports:
+
+```http
+Authorization: Bearer your-wrapper-api-key
+```
+
+Or:
+
+```http
+x-api-key: your-wrapper-api-key
+```
+
+---
+
+## Model Selection
+
+The gateway allows model selection through the request payload or startup configuration.
+
+Examples:
+
+```python
+model="sonnet"
+```
+
+```python
+model="opus"
+```
+
+```python
+model="haiku"
+```
+
+You can also configure the default model at startup:
+
+```bash
+claude-gateway --model sonnet
+```
+
+Or use:
+
+```env
+CLAUDE_MODEL=sonnet
+```
+
+The gateway delegates model selection to Claude CLI. The actual model availability depends on the CLI version and the authenticated account.
+
+---
+
+## MCP and Tool Execution
+
+By default, the gateway uses restricted headless execution:
+
+```bash
+--tools ""
+```
+
+This prevents Claude CLI from independently executing configured tools during ordinary completion requests.
+
+For advanced use cases, MCP and CLI tools can be enabled through the supported configuration options.
+
+Example:
+
+```bash
+claude-gateway \
+  --mcp-config ./mcp.json \
+  --tools default
+```
+
+Or through environment variables:
+
+```env
+CLAUDE_MCP_CONFIG=./mcp.json
+CLAUDE_TOOLS=default
+```
+
+**Security warning:** Enabling MCP or CLI tools expands the execution capabilities of the gateway. Only enable them in trusted environments with appropriately restricted permissions.
+
+---
+
+## Security Considerations
+
+This gateway is intended primarily for personal development and trusted internal integrations.
+
+Before deploying it, consider the following:
+
+1. **API authentication:** Configure a strong `WRAPPER_API_KEY`.
+2. **Network exposure:** Do not expose an unauthenticated gateway directly to the public internet.
+3. **Credential protection:** Never commit Claude authentication files, OAuth tokens or API keys to source control.
+4. **Container security:** Mount authentication directories with appropriate access permissions.
+5. **CORS:** Restrict allowed origins instead of using `*` in production.
+6. **Concurrency limits:** Configure request concurrency according to available resources and account constraints.
+7. **MCP permissions:** Enable only trusted tools and servers.
+8. **Logging:** Avoid recording sensitive prompts, credentials or confidential business information.
+9. **Rate limiting:** Add an upstream rate limiter or reverse proxy when multiple internal applications share the endpoint.
+
+Do not use this project to create an unrestricted public proxy or redistribute subscription access.
+
+---
+
+## Performance and Scalability
+
+Each request starts a Claude CLI subprocess.
+
+This makes the gateway straightforward to deploy and integrate, but it also introduces process startup overhead.
+
+### Operational considerations
+
+| Area | Consideration |
+|---|---|
+| Latency | Includes subprocess startup and model execution |
+| Concurrency | Controlled by `MAX_CLI_CONCURRENCY` |
+| Scaling | Multiple replicas can be deployed behind a load balancer |
+| Authentication | Each replica requires valid Claude authentication |
+| Reliability | Configure appropriate timeouts and error handling |
+| Workloads | Best suited to internal applications, development and controlled agent workflows |
+
+For higher-volume workloads, evaluate the applicable service terms, concurrency constraints, resource requirements and operational costs before scaling.
+
+---
+
+## Limitations
+
+This project has some important limitations:
+
+- It depends on Claude Code CLI being installed and available.
+- It requires a valid authenticated Claude CLI session.
+- It is not a standalone model server.
+- It does not provide independent model hosting.
+- It does not implement complete OpenAI or Anthropic API parity.
+- Embeddings are deterministic utility embeddings, not semantic model embeddings.
+- Each inference request involves CLI process execution.
+- Real CLI tool execution is disabled by default.
+- Model availability depends on the authenticated account and CLI configuration.
+
+---
+
+## Troubleshooting
+
+### Claude CLI not found
+
+Verify:
+
+```bash
+claude --version
+```
+
+Make sure the executable is accessible through the gateway process's PATH or configure `CLAUDE_BIN`.
+
+### Authentication errors
+
+Verify that Claude CLI is authenticated in the environment where the gateway executes.
+
+For Docker, confirm that the authentication directories are mounted correctly.
+
+### Request timeout
+
+Increase the timeout:
+
+```env
+CLAUDE_TIMEOUT=600
+```
+
+Restart the gateway after changing configuration.
+
+### Too many concurrent requests
+
+Reduce concurrency or deploy additional replicas after validating the authentication and service constraints.
+
+```env
+MAX_CLI_CONCURRENCY=2
+```
+
+### API authentication failure
+
+Check that the client API key matches `WRAPPER_API_KEY`.
+
+### Docker authentication problems
+
+Check mounted directories and container permissions:
+
+```bash
+docker exec -it claude-gateway claude --version
+```
+
+---
+
+## Contributing
+
+Contributions, bug reports and feature suggestions are welcome.
+
+To contribute:
+
+1. Fork the repository.
+2. Create a feature branch.
+3. Implement and test your changes.
+4. Submit a pull request with a clear description.
+
+For significant changes, open an issue first to discuss the proposed implementation.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+This project is licensed under the [MIT License](LICENSE).
+
+---
+
+## Author
+
+**Sagar Ahirrao**
+
+GitHub: [@sagar4ahirrao](https://github.com/sagar4ahirrao)
+
+Repository: [claude-cli-api-gateway](https://github.com/sagar4ahirrao/claude-cli-api-gateway)
+
+If you find this project useful, consider giving it a ⭐ on GitHub.
+
+---
+
+**Built for developers who want to integrate Claude into their existing AI applications, agents and workflows without rebuilding their entire integration stack.**
