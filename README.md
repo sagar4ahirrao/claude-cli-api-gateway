@@ -34,8 +34,8 @@ claude /login
 
 # 2) Install & run
 pip install claude-api-wrapper
-claude-api-wrapper
-# optional: claude-api-wrapper --host 0.0.0.0 --port 8000
+claude-gateway
+# optional: claude-gateway --host 0.0.0.0 --port 8000
 ```
 
 Test it:
@@ -283,6 +283,59 @@ curl -X POST http://localhost:8000/v1/messages \
 ```
 
 ---
+
+## Customization & options
+
+### CLI options
+```bash
+claude-gateway --help
+
+claude-gateway serve   --host 0.0.0.0   --port 8000   --model sonnet   --timeout 300   --max-concurrency 4   --api-key change-me   --mcp-config ./mcp.json   --tools ""
+```
+
+### Model selection
+- Pass `model` in API requests (`sonnet`, `opus`, `haiku`, or full Claude model id).
+- Or set default at startup: `claude-gateway --model sonnet` or env `CLAUDE_MODEL=sonnet`.
+- OpenAI-style unknown names (e.g. `gpt-4o`) fall back to the default Claude CLI model.
+
+### MCP / tools (advanced)
+Default is safe headless mode (`--tools ""`). To enable MCP/tools:
+
+```bash
+# Enable MCP config
+claude-gateway --mcp-config ./mcp.json --tools default
+
+# Or via env
+set CLAUDE_MCP_CONFIG=./mcp.json
+set CLAUDE_TOOLS=default
+claude-gateway
+```
+
+> Note: enabling tools/MCP gives the CLI agent capabilities beyond plain completion. Use only in trusted environments.
+
+## Use as RAG / Multi-agent backend
+
+This gateway is designed as a **standard LLM backend**. You can plug it into RAG and multi-agent frameworks by pointing them to `base_url=http://localhost:8000/v1`.
+
+### RAG (LangChain example)
+```python
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_community.vectorstores import FAISS
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+llm = ChatOpenAI(base_url="http://localhost:8000/v1", api_key="change-me", model="claude-cli")
+# Use your real embedding model for retrieval (or keep local embeddings in your app)
+# then feed retrieved context into llm.invoke(...)
+```
+
+### Multi-agent (CrewAI / AutoGen / OpenAI SDK agents)
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="change-me")
+# Use this client as the model backend in your agent framework.
+```
+
+**Recommended pattern:** keep retrieval/vector DB/agent orchestration in your app; use this gateway as the Claude inference API. This gives maximum compatibility with existing RAG and multi-agent ecosystems.
 
 ## Production notes
 
