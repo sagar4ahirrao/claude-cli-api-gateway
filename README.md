@@ -34,7 +34,8 @@ claude /login
 
 # 2) Install & run
 pip install claude-api-wrapper
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+claude-api-wrapper
+# optional: claude-api-wrapper --host 0.0.0.0 --port 8000
 ```
 
 Test it:
@@ -55,28 +56,56 @@ docker run -p 8000:8000 \
 
 ---
 
-## Use it like OpenAI
+## Integrate anywhere (3 ways)
+
+### 1) OpenAI-compatible (recommended for most apps/agents)
+
+Point any OpenAI-compatible client to this gateway:
+
+- **Base URL:** `http://localhost:8000/v1`
+- **API key:** your `WRAPPER_API_KEY` (any value if you didn't set one)
+- **Model:** `claude-cli` (or any name; gateway maps to Claude CLI)
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(
     base_url="http://localhost:8000/v1",
-    api_key="your-wrapper-api-key",  # WRAPPER_API_KEY (gateway auth)
+    api_key="your-wrapper-api-key",
 )
 
 resp = client.chat.completions.create(
     model="claude-cli",
-    messages=[
-        {"role": "system", "content": "You are a helpful assistant."},
-        {"role": "user", "content": "Summarize: checkout fails with 502 on retry."},
-    ],
+    messages=[{"role": "user", "content": "Summarize: checkout fails with 502 on retry."}],
 )
-
 print(resp.choices[0].message.content)
 ```
 
-Works with **LangChain**, **OpenAI SDK**, and most agent frameworks that support a custom `base_url`.
+Works with **LangChain, LlamaIndex, CrewAI, AutoGen, OpenAI SDK, LiteLLM-style clients**, and most agent frameworks.
+
+### 2) Anthropic Messages API compatible
+
+```python
+import anthropic
+
+client = anthropic.Anthropic(
+    base_url="http://localhost:8000",
+    api_key="your-wrapper-api-key",
+)
+
+msg = client.messages.create(
+    model="claude-cli",
+    max_tokens=256,
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(msg.content[0].text)
+```
+
+### 3) Direct simple endpoint (custom integrations)
+
+```bash
+curl -X POST http://localhost:8000/v1/complete   -H "Authorization: Bearer your-wrapper-api-key"   -H "Content-Type: application/json"   -d '{"prompt":"Classify the issue","payload":"Checkout throws HTTP 502","json_schema":{"type":"object","properties":{"category":{"type":"string"}},"required":["category"]}}'
+```
 
 ---
 
@@ -159,19 +188,36 @@ copy .env.example .env
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### Docker
+### Docker (deploy + login + start inference)
 
+**Step 1 — Authenticate Claude on the host (once):**
+```bash
+npm install -g @anthropic-ai/claude-code
+claude
+# run: /login   (Enterprise/Pro account)
+```
+This creates auth config in `~/.claude/` (and sometimes `~/.config/claude/`).
+
+**Step 2 — Run the gateway container (mount auth):**
 ```bash
 docker pull sagar4ahirrao/claude-cli-api-gateway:latest
-docker run -p 8000:8000 \
-  -v ~/.claude:/home/appuser/.claude \
-  -v ~/.config/claude:/home/appuser/.config/claude \
-  -e WRAPPER_API_KEY=change-me \
-  sagar4ahirrao/claude-cli-api-gateway:latest
+
+docker run -d --name claude-gateway   -p 8000:8000   -e WRAPPER_API_KEY=change-me   -e CLAUDE_TIMEOUT=300   -v ~/.claude:/home/appuser/.claude   -v ~/.config/claude:/home/appuser/.config/claude   sagar4ahirrao/claude-cli-api-gateway:latest
 ```
 
-Or from source:
+**Step 3 — Test inference API:**
+```bash
+curl http://localhost:8000/health
 
+curl -X POST http://localhost:8000/v1/chat/completions   -H "Authorization: Bearer change-me"   -H "Content-Type: application/json"   -d '{"model":"claude-cli","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+**Headless/CI option (no mounted login):** pass `CLAUDE_CODE_OAUTH_TOKEN` as env var (do not set `ANTHROPIC_API_KEY`).
+```bash
+docker run -d -p 8000:8000   -e WRAPPER_API_KEY=change-me   -e CLAUDE_CODE_OAUTH_TOKEN=<your-token>   sagar4ahirrao/claude-cli-api-gateway:latest
+```
+
+**From source (docker compose):**
 ```bash
 cd claude-api-wrapper
 cp .env.example .env
