@@ -1,0 +1,33 @@
+services:
+  claude-api-wrapper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: claude-api-wrapper
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - CLAUDE_BIN=claude
+      - CLAUDE_TIMEOUT=300
+      - LOG_LEVEL=INFO
+      - MAX_CLI_CONCURRENCY=4
+    volumes:
+      # Mount your authenticated Claude CLI config (preferred for personal seat)
+      - ~/.claude:/home/appuser/.claude
+      - ~/.config/claude:/home/appuser/.config/claude
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+    security_opt:
+      - no-new-privileges:true
