@@ -1,6 +1,8 @@
-# Claude CLI API Gateway
+# Claude CLI API Gateway (`claude-cli-api-gateway`)
 
-**Use your Claude subscription like a standard AI API.**
+**Turn your Claude CLI subscription into a standard AI API.**
+
+> GitHub: https://github.com/sagar4ahirrao/claude-cli-api-gateway
 
 An OpenAI/Anthropic-compatible API gateway that wraps **Claude Code CLI headless mode** (`claude -p`) so LangChain, OpenAI SDK, agent frameworks, and any standard AI app can call your **Claude Enterprise/Pro seat** through a clean HTTP API.
 
